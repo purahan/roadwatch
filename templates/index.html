@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="description" content="RoadWatch AI - Government Road Quality Monitor and Budget Transparency Platform">
+<link rel="icon" type="image/png" href="/static/logo.png">
+<link rel="apple-touch-icon" href="/static/logo.png">
+<title>RoadWatch AI | Road Quality Monitor</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--navy:#003366;--navy2:#00254d;--saffron:#FF9933;--green:#138808;--white:#fff;--bg:#f4f6f8;--card:#fff;--border:#d1d5db;--text:#1a1a1a;--muted:#555;--light:#e8ecf1;--blue-light:#e8f0fe;--red:#c0392b;--orange:#e67e22;--shadow:0 1px 3px rgba(0,0,0,.08)}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.5}
+/* Top band */
+.topband{background:linear-gradient(90deg,var(--saffron),var(--white) 33%,var(--white) 66%,var(--green));height:4px}
+/* Header */
+header{background:var(--navy);color:var(--white);padding:.75rem 0}
+.wrap{max-width:1100px;margin:0 auto;padding:0 1rem}
+.hdr-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem}
+.hdr-left{display:flex;align-items:center;gap:.75rem}
+.emblem{width:40px;height:40px;border-radius:50%;background:var(--white);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:var(--navy)}
+.hdr-title h1{font-size:1.15rem;font-weight:700;letter-spacing:.3px}
+.hdr-title small{font-size:.7rem;opacity:.8;display:block}
+.hdr-right{font-size:.7rem;opacity:.8;text-align:right}
+/* Nav */
+nav{background:var(--navy2);border-bottom:2px solid var(--saffron)}
+.nav-row{display:flex;flex-wrap:wrap}
+.nav-row button{background:none;border:none;color:rgba(255,255,255,.85);padding:.55rem 1rem;font:500 .8rem/1 -apple-system,sans-serif;cursor:pointer;border-bottom:2px solid transparent;transition:.15s}
+.nav-row button:hover{color:var(--white);background:rgba(255,255,255,.07)}
+.nav-row button.active{color:var(--white);border-bottom-color:var(--saffron);background:rgba(255,255,255,.05)}
+/* Main */
+main{padding:1.5rem 0 3rem}
+.section{display:none}.section.active{display:block}
+/* Cards */
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:1.25rem;margin-bottom:1rem;box-shadow:var(--shadow)}
+.card-title{font-size:.95rem;font-weight:700;color:var(--navy);border-bottom:2px solid var(--saffron);padding-bottom:.4rem;margin-bottom:1rem}
+/* Stats row */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;margin-bottom:1.25rem}
+.stat-box{background:var(--blue-light);border:1px solid #b8d4f0;border-radius:6px;padding:.75rem;text-align:center}
+.stat-box .num{font-size:1.5rem;font-weight:800;color:var(--navy)}
+.stat-box .lbl{font-size:.7rem;color:var(--muted);margin-top:.15rem}
+/* Grid */
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+@media(max-width:640px){.g2{grid-template-columns:1fr}}
+/* Form */
+label{display:block;font-size:.75rem;font-weight:600;color:var(--muted);margin-bottom:.2rem}
+input,select,textarea{width:100%;border:1px solid var(--border);padding:.45rem .6rem;border-radius:4px;font:400 .85rem/1.4 -apple-system,sans-serif;color:var(--text);background:var(--white);margin-bottom:.6rem}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy);box-shadow:0 0 0 2px rgba(0,51,102,.12)}
+.btn{background:var(--navy);color:var(--white);border:none;padding:.5rem 1.25rem;border-radius:4px;font:600 .85rem/1 -apple-system,sans-serif;cursor:pointer;width:100%;transition:.15s}
+.btn:hover{background:var(--navy2)}.btn:active{transform:scale(.99)}
+.btn-saffron{background:var(--saffron);color:var(--white)}.btn-saffron:hover{background:#e68a00}
+.btn-green{background:var(--green);color:var(--white)}.btn-green:hover{background:#0f6d06}
+/* Table */
+.tbl{width:100%;border-collapse:collapse;font-size:.8rem}
+.tbl th{background:var(--navy);color:var(--white);padding:.45rem .5rem;text-align:left;font-weight:600}
+.tbl td{padding:.4rem .5rem;border-bottom:1px solid var(--light)}
+.tbl tr:nth-child(even){background:#f9fafb}
+.tbl tr:hover td{background:var(--blue-light)}
+/* Result */
+.result{background:var(--blue-light);border:1px solid #b8d4f0;border-radius:6px;padding:1rem;margin-top:.75rem;font-size:.85rem}
+.result.warn{background:#fff3e0;border-color:#f5c16c}.result.danger{background:#fde8e8;border-color:#f5a3a3}
+.result.ok{background:#e8f5e9;border-color:#a5d6a7}
+.tag{display:inline-block;padding:.15rem .5rem;border-radius:3px;font-size:.7rem;font-weight:700}
+.tag-red{background:#fde8e8;color:var(--red)}.tag-green{background:#e8f5e9;color:var(--green)}.tag-orange{background:#fff3e0;color:var(--orange)}.tag-blue{background:var(--blue-light);color:var(--navy)}
+/* Chat */
+.chat-box{height:300px;overflow-y:auto;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:.75rem;margin-bottom:.5rem}
+.msg{margin-bottom:.5rem;padding:.5rem .75rem;border-radius:4px;font-size:.85rem;line-height:1.5;max-width:85%}
+.msg.user{background:var(--navy);color:var(--white);margin-left:auto;text-align:right}
+.msg.bot{background:var(--white);border:1px solid var(--border)}
+.chat-row{display:flex;gap:.4rem}
+.chat-row input{margin-bottom:0;flex:1}.chat-row .btn{width:auto;padding:.45rem 1rem}
+/* Alert */
+.alert{padding:.6rem .8rem;border-radius:4px;font-size:.8rem;margin-bottom:.75rem;display:flex;align-items:flex-start;gap:.4rem}
+.alert-info{background:var(--blue-light);border:1px solid #b8d4f0;color:var(--navy)}
+.alert-success{background:#e8f5e9;border:1px solid #a5d6a7;color:#1b5e20}
+/* Footer */
+footer{background:var(--navy);color:rgba(255,255,255,.7);padding:1rem 0;font-size:.7rem;text-align:center}
+footer strong{color:var(--saffron)}
+/* Quick links */
+.qlinks{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}
+.qlinks button{background:var(--white);border:1px solid var(--border);padding:.4rem .8rem;border-radius:4px;font:500 .8rem -apple-system,sans-serif;cursor:pointer;color:var(--navy);transition:.15s}
+.qlinks button:hover{background:var(--blue-light);border-color:var(--navy)}
+.loading{color:var(--muted);font-size:.8rem}
+/* Map */
+#mapContainer{height:450px;border:1px solid var(--border);border-radius:4px;margin-bottom:.75rem;z-index:1}
+.map-controls{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.75rem}
+.map-controls button{background:var(--white);border:1px solid var(--border);padding:.35rem .7rem;border-radius:4px;font:500 .78rem -apple-system,sans-serif;cursor:pointer;color:var(--navy);transition:.15s}
+.map-controls button:hover,.map-controls button.active{background:var(--navy);color:var(--white)}
+.road-info-panel{background:var(--blue-light);border:1px solid #b8d4f0;border-radius:6px;padding:1rem;font-size:.85rem}
+.road-info-panel h4{color:var(--navy);margin-bottom:.4rem}
+.road-info-panel .ri-row{display:flex;justify-content:space-between;padding:.2rem 0;border-bottom:1px solid rgba(0,0,0,.05)}
+.road-info-panel .ri-row:last-child{border:none}
+.road-info-panel .ri-label{color:var(--muted);font-size:.75rem}
+.road-info-panel .ri-value{font-weight:600;font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="topband"></div>
+<header><div class="wrap"><div class="hdr-row">
+  <div class="hdr-left">
+    <img src="/static/logo.png" alt="RoadWatch" style="width:44px;height:44px;border-radius:50%;border:2px solid rgba(255,255,255,.3)">
+    <div class="hdr-title"><h1>RoadWatch AI</h1><small>National Road Safety Hackathon 2026 | CoERS, IIT Madras</small></div>
+  </div>
+  <div class="hdr-right">Ministry of Road Transport &amp; Highways<br>Government of India</div>
+</div></div></header>
+
+<nav><div class="wrap"><div class="nav-row">
+  <button class="active" onclick="show('dashboard')">Home</button>
+  <button onclick="show('anomaly')">Budget Anomaly</button>
+  <button onclick="show('severity')">Severity</button>
+  <button onclick="show('lifecycle')">Lifecycle</button>
+  <button onclick="show('complaint')">File Complaint</button>
+  <button onclick="show('data')">Road Data</button>
+  <button onclick="show('map')">Map & GPS</button>
+  <button onclick="show('chat')">AI Assistant</button>
+</div></div></nav>
+
+<main><div class="wrap">
+
+<!-- HOME -->
+<div id="dashboard" class="section active">
+  <div class="alert alert-info">This platform uses 4 ML models trained on PMGSY/OMMAS data to detect budget anomalies, classify road issues, and predict road lifecycles.</div>
+  <div class="stats" id="statsGrid"><div class="stat-box"><div class="num loading">--</div><div class="lbl">Loading...</div></div></div>
+  <div class="g2">
+    <div class="card">
+      <div class="card-title">System Status</div>
+      <div id="healthInfo" class="loading">Connecting to server...</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Quick Access</div>
+      <p style="font-size:.8rem;color:var(--muted);margin-bottom:.5rem">Select a service to get started:</p>
+      <div class="qlinks">
+        <button onclick="show('anomaly')">Budget Anomaly Check</button>
+        <button onclick="show('complaint')">File Complaint</button>
+        <button onclick="show('chat')">Ask AI Assistant</button>
+        <button onclick="show('data')">View Road Data</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ANOMALY -->
+<div id="anomaly" class="section">
+  <div class="card">
+    <div class="card-title">Budget Anomaly Detector</div>
+    <p style="font-size:.8rem;color:var(--muted);margin-bottom:.75rem">Cross-references government expenditure against observed road quality to flag potential fund misuse.</p>
+    <div class="g2">
+      <div>
+        <label>Expenditure per km (Lakh)</label><input id="a_spend" type="number" value="50" min="0.1" max="500" step="0.1">
+        <label>Road Age (months)</label><input id="a_age" type="number" value="24" min="0" max="600">
+        <label>Annual Rainfall (mm)</label><input id="a_rain" type="number" value="1200" min="50" max="5000">
+        <label>Observed Quality Score (0-10)</label><input id="a_quality" type="number" value="5" min="0" max="10" step="0.1">
+      </div>
+      <div>
+        <label>Traffic Class</label><select id="a_traffic"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select>
+        <label>Road Type</label><select id="a_rtype"><option value="0">NH</option><option value="1">SH</option><option value="2">MDR</option><option value="3">ODR</option><option value="4">Village Road</option></select>
+        <label>Maintenance Done?</label><select id="a_maint"><option value="1">Yes</option><option value="0">No</option></select>
+      </div>
+    </div>
+    <button class="btn" onclick="predictAnomaly()">Run Analysis</button>
+    <div id="anomalyResult"></div>
+  </div>
+</div>
+
+<!-- SEVERITY -->
+<div id="severity" class="section">
+  <div class="card">
+    <div class="card-title">Complaint Severity Classifier</div>
+    <div class="g2">
+      <div>
+        <label>Issue Type</label><select id="s_issue"><option value="0">Pothole</option><option value="1">Crack</option><option value="2">Waterlogging</option><option value="3">Broken Edge</option><option value="4">Missing Signage</option><option value="5">Faded Markings</option><option value="6">Debris</option></select>
+        <label>Affected Area (sq.m)</label><input id="s_area" type="number" value="5" min="0.1" max="200" step="0.1">
+        <label>No. of Reports</label><input id="s_reports" type="number" value="3" min="1" max="500">
+      </div>
+      <div>
+        <label>Days Since Last Repair</label><input id="s_days" type="number" value="180" min="0" max="3650">
+        <label>Near School?</label><select id="s_school"><option value="0">No</option><option value="1">Yes</option></select>
+        <label>Near Hospital?</label><select id="s_hosp"><option value="0">No</option><option value="1">Yes</option></select>
+      </div>
+    </div>
+    <button class="btn" onclick="predictSeverity()">Classify</button>
+    <div id="severityResult"></div>
+  </div>
+</div>
+
+<!-- LIFECYCLE -->
+<div id="lifecycle" class="section">
+  <div class="card">
+    <div class="card-title">Road Lifecycle Predictor</div>
+    <div class="g2">
+      <div>
+        <label>Surface Material</label><select id="l_mat"><option value="0">Bitumen</option><option value="1">Concrete</option><option value="2">Gravel</option><option value="3">WBM</option><option value="4">BM</option></select>
+        <label>Current Age (months)</label><input id="l_age" type="number" value="36" min="0" max="600">
+        <label>Annual Rainfall (mm)</label><input id="l_rain" type="number" value="1200" min="50" max="5000">
+      </div>
+      <div>
+        <label>Expenditure per km (Lakh)</label><input id="l_spend" type="number" value="50" min="0.1" max="500" step="0.1">
+        <label>Traffic Class</label><select id="l_traffic"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select>
+      </div>
+    </div>
+    <button class="btn" onclick="predictLifecycle()">Predict</button>
+    <div id="lifecycleResult"></div>
+  </div>
+</div>
+
+<!-- COMPLAINT -->
+<div id="complaint" class="section">
+  <div class="card">
+    <div class="card-title">File a Road Complaint</div>
+    <div class="alert alert-info">Your complaint will be auto-classified by severity and routed to the correct authority.</div>
+    <div class="g2">
+      <div>
+        <label>Full Name *</label><input id="c_name" placeholder="Your name">
+        <label>Phone Number *</label><input id="c_phone" placeholder="+91XXXXXXXXXX">
+        <label>District *</label><input id="c_district" value="Chengalpattu">
+        <label>Road Name *</label><input id="c_road" placeholder="e.g. GST Road NH45">
+      </div>
+      <div>
+        <label>Road Type *</label><select id="c_rtype"><option>NH</option><option>SH</option><option>MDR</option><option>ODR</option><option>Village</option></select>
+        <label>Issue Type *</label><input id="c_issue" placeholder="e.g. pothole, crack">
+        <label>Description *</label><textarea id="c_desc" rows="2" placeholder="Describe the road issue in detail..."></textarea>
+        <label>Near School?</label><select id="c_school"><option value="0">No</option><option value="1">Yes</option></select>
+      </div>
+    </div>
+    <button class="btn btn-green" onclick="submitComplaint()">Submit Complaint</button>
+    <div id="complaintResult"></div>
+  </div>
+</div>
+
+<!-- DATA -->
+<div id="data" class="section">
+  <div class="card"><div class="card-title">PMGSY Road Data (Chengalpattu)</div><div id="pmgsyData" class="loading">Loading data...</div></div>
+  <div class="card"><div class="card-title">Contractor Accountability Index</div><div id="contractorData" class="loading">Loading data...</div></div>
+</div>
+
+<!-- MAP -->
+<div id="map" class="section">
+  <div class="card">
+    <div class="card-title">Road Map & GPS Location</div>
+    <div class="alert alert-info">Click anywhere on the map or use GPS to auto-detect road name, type, district, and responsible authority. Toggle satellite view for road condition inspection.</div>
+    <div class="map-controls">
+      <button id="btnLocate" onclick="locateGPS()">Locate Me (GPS)</button>
+      <button id="btnStreet" class="active" onclick="setLayer('street')">Street View</button>
+      <button id="btnSatellite" onclick="setLayer('satellite')">Satellite View</button>
+      <button id="btnHybrid" onclick="setLayer('hybrid')">Hybrid</button>
+    </div>
+    <div id="mapContainer"></div>
+    <div id="mapRoadInfo" class="road-info-panel" style="display:none">
+      <h4>Road Information</h4>
+      <div id="roadInfoContent">Click on map or use GPS to identify a road.</div>
+    </div>
+  </div>
+</div>
+
+<!-- CHAT -->
+<div id="chat" class="section">
+  <div class="card">
+    <div class="card-title">AI Assistant — Ask About Roads, Authorities &amp; Budgets</div>
+    <div class="chat-box" id="chatBox">
+      <div class="msg bot">Welcome to <b>RoadWatch AI</b>. Ask me about road authorities, budget transparency, PMGSY rules, contractor accountability, or how to file complaints. I can also handle typos!</div>
+    </div>
+    <div class="chat-row">
+      <input id="chatInput" placeholder="Type your question..." onkeydown="if(event.key==='Enter')sendChat()">
+      <button class="btn" onclick="sendChat()">Send</button>
+    </div>
+  </div>
+</div>
+
+</div></main>
+
+<footer><div class="wrap">
+  <strong>RoadWatch AI v1.0</strong> | National Road Safety Hackathon 2026 | CoERS, IIT Madras<br>
+  Data Sources: OMMAS (pmgsy.dord.gov.in) | data.gov.in | OpenStreetMap | No paid APIs used
+</div></footer>
+
+<script>
+var A='';
+function show(id){
+  document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active')});
+  document.getElementById(id).classList.add('active');
+  document.querySelectorAll('.nav-row button').forEach(function(b){b.classList.remove('active')});
+  var btns=document.querySelectorAll('.nav-row button');
+  for(var i=0;i<btns.length;i++){if(btns[i].getAttribute('onclick').indexOf(id)>-1)btns[i].classList.add('active')}
+  if(id==='data')loadData();
+  if(id==='map')initMap();
+}
+function q(id){return document.getElementById(id)}
+function post(url,body){return fetch(A+url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json()})}
+
+// Dashboard
+(function(){
+  fetch(A+'/api/health').then(function(r){return r.json()}).then(function(h){
+    q('healthInfo').innerHTML='<div style="margin-bottom:.3rem"><span class="tag tag-green">ONLINE</span></div>'
+      +'<div style="font-size:.8rem">ML Models: '+(h.models_loaded?'Loaded':'Not loaded')
+      +' | Data files: '+h.data_loaded+'</div>';
+  }).catch(function(){q('healthInfo').innerHTML='<span class="tag tag-red">OFFLINE</span> Could not reach server'});
+
+  fetch(A+'/api/dashboard/summary').then(function(r){return r.json()}).then(function(s){
+    var items=[
+      {n:s.total_roads_monitored,l:'Roads Monitored'},
+      {n:'\u20B9'+s.total_sanctioned_lakh.toLocaleString()+'L',l:'Budget Sanctioned'},
+      {n:s.avg_quality_score+'/10',l:'Avg Road Quality'},
+      {n:s.complaints_filed,l:'Complaints Filed'},
+      {n:s.contractors_flagged+'/'+s.total_contractors,l:'Flagged Contractors'}
+    ];
+    q('statsGrid').innerHTML=items.map(function(x){return '<div class="stat-box"><div class="num">'+x.n+'</div><div class="lbl">'+x.l+'</div></div>'}).join('');
+  }).catch(function(){});
+})();
+
+function predictAnomaly(){
+  var b={spend_per_km_lakh:+q('a_spend').value,road_age_months:+q('a_age').value,rainfall_mm:+q('a_rain').value,traffic_class:+q('a_traffic').value,road_type:+q('a_rtype').value,maintenance_done:+q('a_maint').value,observed_quality:+q('a_quality').value};
+  post('/api/predict/anomaly',b).then(function(r){
+    var cls=r.color==='red'?'danger':r.color==='green'?'ok':'warn';
+    q('anomalyResult').innerHTML='<div class="result '+cls+'"><b>'+r.verdict+'</b> <span class="tag tag-'+r.color+'">'+r.anomaly_probability+'% anomaly probability</span>'
+      +'<br><br>Expected Quality: '+r.expected_quality+'/10 | Observed: '+r.observed_quality+'/10 | Gap: '+r.quality_gap
+      +'<br>Road Type: '+r.road_type+' | Traffic: '+r.traffic
+      +'<br><br><b>Recommendation:</b> '+r.recommendation+'</div>';
+  }).catch(function(e){q('anomalyResult').innerHTML='<div class="result danger">Error: '+e.message+'</div>'});
+}
+
+function predictSeverity(){
+  var b={issue_type_enc:+q('s_issue').value,area_sqm:+q('s_area').value,report_count:+q('s_reports').value,days_since_repair:+q('s_days').value,near_school:+q('s_school').value,near_hospital:+q('s_hosp').value};
+  post('/api/predict/severity',b).then(function(r){
+    var c=r.severity_label==='Critical'?'red':r.severity_label==='High'?'orange':r.severity_label==='Medium'?'orange':'green';
+    q('severityResult').innerHTML='<div class="result '+(c==='red'?'danger':c==='green'?'ok':'warn')+'"><b>Severity: '+r.severity_label+'</b> <span class="tag tag-'+c+'">'+r.confidence+'% confidence</span>'
+      +'<br>Issue: '+r.issue_type+' | Expected Resolution: '+r.sla+'</div>';
+  }).catch(function(e){q('severityResult').innerHTML='<div class="result danger">Error: '+e.message+'</div>'});
+}
+
+function predictLifecycle(){
+  var b={material_enc:+q('l_mat').value,age_months:+q('l_age').value,rainfall_mm:+q('l_rain').value,spend_per_km:+q('l_spend').value,traffic_class:+q('l_traffic').value};
+  post('/api/predict/lifecycle',b).then(function(r){
+    var cls=r.color==='red'?'danger':r.color==='green'?'ok':'warn';
+    q('lifecycleResult').innerHTML='<div class="result '+cls+'"><b>'+r.urgency+'</b> <span class="tag tag-'+r.color+'">'+r.months_to_failure+' months remaining</span>'
+      +'<br>Material: '+r.material+' | Traffic: '+r.traffic+' | ~'+r.years_to_failure+' years</div>';
+  }).catch(function(e){q('lifecycleResult').innerHTML='<div class="result danger">Error: '+e.message+'</div>'});
+}
+
+function submitComplaint(){
+  var b={name:q('c_name').value,phone:q('c_phone').value,district:q('c_district').value,road_name:q('c_road').value,road_type:q('c_rtype').value,issue_type:q('c_issue').value,description:q('c_desc').value,area_sqm:1,near_school:+q('c_school').value,near_hospital:0};
+  post('/api/complaints/submit',b).then(function(r){
+    q('complaintResult').innerHTML='<div class="result ok"><b>Complaint Filed Successfully</b><br><br>'
+      +'Complaint ID: <b>'+r.complaint_id+'</b><br>Severity: '+r.severity
+      +'<br>Routed to: '+r.routed_to+'<br>Officer: '+r.officer
+      +'<br>Helpline: '+r.helpline+'<br>Expected Resolution: <b>'+r.expected_resolution+'</b></div>';
+  }).catch(function(e){q('complaintResult').innerHTML='<div class="result danger">Error submitting complaint. Please check all fields.</div>'});
+}
+
+function sendChat(){
+  var inp=q('chatInput'),msg=inp.value.trim();if(!msg)return;
+  var box=q('chatBox');
+  box.innerHTML+='<div class="msg user">'+msg.replace(/</g,'&lt;')+'</div>';
+  inp.value='';box.scrollTop=box.scrollHeight;
+  post('/api/chat',{message:msg}).then(function(r){
+    var txt=r.response.replace(/\n/g,'<br>').replace(/\*\*(.*?)\*\*/g,'<b>$1</b>');
+    box.innerHTML+='<div class="msg bot">'+txt+'</div>';
+    box.scrollTop=box.scrollHeight;
+  }).catch(function(){box.innerHTML+='<div class="msg bot" style="color:var(--red)">Could not connect to server.</div>'});
+}
+
+function loadData(){
+  fetch(A+'/api/roads/pmgsy').then(function(r){return r.json()}).then(function(p){
+    q('pmgsyData').innerHTML='<div style="font-size:.75rem;color:var(--muted);margin-bottom:.4rem">Source: '+p.source+' | '+p.total+' roads</div>'
+      +'<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Road Name</th><th>Length</th><th>Sanctioned</th><th>Spent</th><th>Quality</th><th>Status</th></tr></thead><tbody>'
+      +p.roads.map(function(r){return '<tr><td>'+((r.road_name||'--'))+'</td><td>'+(r.length_km||0)+' km</td><td>\u20B9'+(r.sanctioned_cost_lakh||0)+'L</td><td>\u20B9'+(r.expenditure_lakh||0)+'L</td><td>'+(r.quality_score||'--')+'/10</td><td>'+(r.status||'--')+'</td></tr>'}).join('')
+      +'</tbody></table></div>';
+  }).catch(function(){q('pmgsyData').innerHTML='Error loading road data'});
+
+  fetch(A+'/api/roads/contractors').then(function(r){return r.json()}).then(function(c){
+    q('contractorData').innerHTML='<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Contractor</th><th>Roads</th><th>Avg Quality</th><th>Grade</th><th>Flagged</th></tr></thead><tbody>'
+      +c.contractors.map(function(x){var gc=x.grade==='A'?'green':x.grade==='D'?'red':'orange';return '<tr><td>'+x.name+'</td><td>'+(x.total_roads||0)+'</td><td>'+(x.avg_quality||0)+'/10</td><td><span class="tag tag-'+gc+'">Grade '+x.grade+'</span></td><td>'+(x.flag?'Yes':'No')+'</td></tr>'}).join('')
+      +'</tbody></table></div>';
+  }).catch(function(){q('contractorData').innerHTML='Error loading contractor data'});
+}
+
+// === MAP & GPS ===
+var map,marker,currentLayer,layers={},mapReady=false;
+function initMap(){
+  if(mapReady){map.invalidateSize();return}
+  map=L.map('mapContainer').setView([12.82,80.04],12);
+  layers.street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'OpenStreetMap',maxZoom:19});
+  layers.satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Esri Satellite',maxZoom:19});
+  layers.hybrid=L.layerGroup([layers.satellite,L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{opacity:0.4,maxZoom:19})]);
+  layers.street.addTo(map);currentLayer='street';
+  map.on('click',function(e){reverseGeocode(e.latlng.lat,e.latlng.lng)});
+  mapReady=true;
+}
+function setLayer(name){
+  if(!map)return;
+  ['street','satellite','hybrid'].forEach(function(k){if(map.hasLayer(layers[k]))map.removeLayer(layers[k])});
+  layers[name].addTo(map);currentLayer=name;
+  document.querySelectorAll('.map-controls button').forEach(function(b){b.classList.remove('active')});
+  var bid={street:'btnStreet',satellite:'btnSatellite',hybrid:'btnHybrid'};
+  if(bid[name])document.getElementById(bid[name]).classList.add('active');
+}
+function locateGPS(){
+  var btn=document.getElementById('btnLocate');
+  btn.textContent='Locating...';
+  if(!navigator.geolocation){btn.textContent='GPS not available';return}
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var lat=pos.coords.latitude,lon=pos.coords.longitude;
+    btn.textContent='Locate Me (GPS)';
+    if(!mapReady)initMap();
+    map.setView([lat,lon],16);
+    reverseGeocode(lat,lon);
+  },function(err){
+    btn.textContent='GPS blocked';
+    setTimeout(function(){btn.textContent='Locate Me (GPS)'},2000);
+  },{enableHighAccuracy:true,timeout:10000});
+}
+function reverseGeocode(lat,lon){
+  if(marker)map.removeLayer(marker);
+  marker=L.marker([lat,lon]).addTo(map);
+  var panel=document.getElementById('mapRoadInfo');
+  var content=document.getElementById('roadInfoContent');
+  panel.style.display='block';
+  content.innerHTML='<span class="loading">Identifying road at '+lat.toFixed(5)+', '+lon.toFixed(5)+'...</span>';
+  fetch(A+'/api/geo/reverse?lat='+lat+'&lon='+lon).then(function(r){return r.json()}).then(function(d){
+    if(d.error){content.innerHTML='<span style="color:var(--red)">Error: '+d.error+'</span>';return}
+    var auth=d.authority||{};
+    var rtColor=d.road_type==='NH'?'blue':d.road_type==='SH'?'green':d.road_type==='Village'?'orange':'navy';
+    content.innerHTML=''
+      +'<div class="ri-row"><span class="ri-label">Road Name</span><span class="ri-value">'+d.road+'</span></div>'
+      +'<div class="ri-row"><span class="ri-label">Road Type</span><span class="ri-value"><span class="tag tag-'+rtColor+'">'+d.road_type+'</span></span></div>'
+      +'<div class="ri-row"><span class="ri-label">District</span><span class="ri-value">'+d.district+'</span></div>'
+      +'<div class="ri-row"><span class="ri-label">State</span><span class="ri-value">'+d.state+'</span></div>'
+      +'<div class="ri-row"><span class="ri-label">Locality</span><span class="ri-value">'+(d.suburb||'--')+'</span></div>'
+      +'<div class="ri-row"><span class="ri-label">PIN Code</span><span class="ri-value">'+(d.postcode||'--')+'</span></div>'
+      +'<div class="ri-row"><span class="ri-label">Authority</span><span class="ri-value">'+(auth.authority||'--')+'</span></div>'
+      +'<div class="ri-row"><span class="ri-label">Officer</span><span class="ri-value">'+(auth.officer||'--')+'</span></div>'
+      +'<div class="ri-row"><span class="ri-label">Helpline</span><span class="ri-value">'+(auth.helpline||'--')+'</span></div>'
+      +'<div class="ri-row"><span class="ri-label">Coordinates</span><span class="ri-value">'+lat.toFixed(5)+', '+lon.toFixed(5)+'</span></div>';
+    marker.bindPopup('<b>'+d.road+'</b><br>'+d.road_type+' | '+d.district).openPopup();
+  }).catch(function(e){content.innerHTML='<span style="color:var(--red)">Failed to identify road. Check connection.</span>'});
+}
+</script>
+</body>
+</html>
