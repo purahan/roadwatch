@@ -1,11 +1,13 @@
 """
 RoadWatch Smart Chatbot Engine
-TF-IDF Semantic Search + Intent Detection + Conversation Memory
-Zero external API credits - runs entirely on scikit-learn locally.
+Hybrid: TF-IDF for retrieval + SmolLM2-360M-Instruct for natural phrasing.
+Zero external API credits - runs entirely locally!
 """
-import re, numpy as np
-from collections import defaultdict
+import threading
+import re
+import numpy as np
 from difflib import get_close_matches
+from collections import defaultdict
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
@@ -35,21 +37,18 @@ KNOWLEDGE = [
     {"keys":["rti","right to information","transparency","file rti","information act","public information"],
      "topic":"rti",
      "answer":"How to file an RTI for road-related data:\n\n1. Visit **rtionline.gov.in**\n2. Select the relevant department (MoRTH for NH, State PWD for SH/MDR)\n3. Ask for: Contractor details, sanctioned amount, expenditure breakdown, quality inspection reports, maintenance records\n4. Pay the fee: Rs 10 (online payment)\n5. You should receive a response within 30 days\n\nOur Anomaly Detector can help identify which specific roads need RTI investigation by flagging spending-quality mismatches."},
-    {"keys":["hello","hi","hey","help","what can you do","start","namaste","good morning","good evening","greetings"],
-     "topic":"greeting",
-     "answer":"Welcome to **RoadWatch AI**! I'm your road safety assistant. Here's what I can help you with:\n\n1. **Find road authorities** - Who's responsible for maintaining a specific road?\n2. **Budget transparency** - Track and verify government road spending\n3. **Report defects** - File complaints with automatic severity classification\n4. **Contractor accountability** - Check contractor grades and performance\n5. **Emergency contacts** - Quick access to all relevant helplines\n6. **PMGSY rules** - 5-year maintenance obligations and contractor liability\n7. **RTI guidance** - How to file RTI for road data\n\nJust ask me anything about roads, and I'll do my best to help! I also understand your GPS location if you've enabled it."},
-    {"keys":["roadwatch","about","what is","project","hackathon","iit","how does it work","features","technology"],
-     "topic":"about",
-     "answer":"**RoadWatch** is an AI-powered road quality monitoring and budget transparency platform built for the National Road Safety Hackathon 2026 (CoERS, IIT Madras).\n\n**Technology Stack:**\n- 4 ML models (scikit-learn) for anomaly detection, road classification, severity prediction, and lifecycle forecasting\n- TF-IDF semantic search chatbot with fuzzy matching and GPS awareness\n- Budget-condition cross-referencing using PMGSY open data\n- Contractor accountability scoring system\n- Leaflet.js maps with satellite imagery and reverse geocoding\n\n**Data Sources:** OMMAS, data.gov.in, OpenStreetMap - all open government data, zero paid APIs."},
-    {"keys":["how to use","guide","tutorial","steps","instructions","navigate","manual"],
-     "topic":"guide",
-     "answer":"Here's a quick guide to using RoadWatch:\n\n**Budget Anomaly Tab** - Enter road spending and quality data to detect potential fund misuse\n**Severity Tab** - Classify how urgent a road issue is (Low/Medium/High/Critical)\n**Lifecycle Tab** - Predict how many months a road has before it needs repair\n**File Complaint** - Submit a road complaint that gets auto-routed to the right authority\n**Road Data** - View PMGSY road data and contractor accountability index\n**Map & GPS** - Interactive map with satellite view and road identification\n**AI Assistant** - That's me! Ask me anything about roads.\n\nFor the best experience, enable GPS so I can provide location-specific information."},
     {"keys":["severity","critical","urgent","priority","sla","timeline","resolution time","how long"],
      "topic":"severity",
      "answer":"Our AI classifies road complaint severity into 4 levels:\n\n**Critical** - SLA: 48 hours (e.g., large potholes near schools/hospitals, road collapse)\n**High** - SLA: 7 days (e.g., significant waterlogging, missing signage on busy roads)\n**Medium** - SLA: 14 days (e.g., moderate cracks, faded markings)\n**Low** - SLA: 30 days (e.g., minor surface damage, small debris)\n\nFactors that increase severity: proximity to schools/hospitals, affected area size, number of citizen reports, and time since last repair."},
     {"keys":["lifecycle","lifespan","how long will road last","durability","prediction","failure","when will road break"],
      "topic":"lifecycle",
      "answer":"Our Road Lifecycle Predictor estimates remaining useful life based on:\n\n**Surface Material** - Concrete lasts longest (~10 years), followed by Bitumen (~7 years), then Gravel (~3 years)\n**Traffic Load** - Heavy traffic reduces lifespan significantly\n**Rainfall** - High rainfall areas see faster degradation\n**Construction Quality** - Measured by spend per km and contractor grade\n**Age** - Older roads naturally degrade faster\n\nThe model outputs months until the road likely needs repair, with urgency levels from LOW to CRITICAL."},
+    {"keys":["hello","hi","hey","help","what can you do","start","namaste","good morning","good evening","greetings"],
+     "topic":"greeting",
+     "answer":"Welcome to **RoadWatch AI**! I'm your road safety assistant. Here's what I can help you with:\n\n1. **Find road authorities** - Who's responsible for maintaining a specific road?\n2. **Budget transparency** - Track and verify government road spending\n3. **Report defects** - File complaints with automatic severity classification\n4. **Contractor accountability** - Check contractor grades and performance\n5. **Emergency contacts** - Quick access to all relevant helplines\n6. **PMGSY rules** - 5-year maintenance obligations and contractor liability\n7. **RTI guidance** - How to file RTI for road data\n\nJust ask me anything about roads, and I'll do my best to help! I also understand your GPS location if you've enabled it."},
+    {"keys":["how to use","guide","tutorial","steps","instructions","navigate","manual"],
+     "topic":"guide",
+     "answer":"Here's a quick guide to using RoadWatch:\n\n**Budget Anomaly Tab** - Enter road spending and quality data to detect potential fund misuse\n**Severity Tab** - Classify how urgent a road issue is (Low/Medium/High/Critical)\n**Lifecycle Tab** - Predict how many months a road has before it needs repair\n**File Complaint** - Submit a road complaint that gets auto-routed to the right authority\n**Road Data** - View PMGSY road data and contractor accountability index\n**Map & GPS** - Interactive map with satellite view and road identification\n**AI Assistant** - That's me! Ask me anything about roads.\n\nFor the best experience, enable GPS so I can provide location-specific information."},
 ]
 
 # ── Build TF-IDF Semantic Index ──
@@ -63,177 +62,111 @@ for _i, _entry in enumerate(KNOWLEDGE):
 _tfidf = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), max_features=5000)
 _tfidf_matrix = _tfidf.fit_transform(_corpus)
 
-_ALL_KEYWORDS = []
-for _e in KNOWLEDGE:
-    _ALL_KEYWORDS.extend(_e["keys"])
-
-def _fuzzy_match_word(word, cutoff=0.7):
-    if len(word) < 3:
-        return None
-    matches = get_close_matches(word, _ALL_KEYWORDS, n=1, cutoff=cutoff)
-    return matches[0] if matches else None
-
 def _semantic_search(query, threshold=0.08):
     q_vec = _tfidf.transform([query])
     sims = cosine_similarity(q_vec, _tfidf_matrix)[0]
     best_idx = int(np.argmax(sims))
     best_score = float(sims[best_idx])
     if best_score < threshold:
-        return None, best_score
-    return KNOWLEDGE[_corpus_map[best_idx]], best_score
+        return None
+    return KNOWLEDGE[_corpus_map[best_idx]]
 
-# ── Intent Detection ──
-INTENTS = [
-    (re.compile(r"\b(who|which)\b.*(responsible|authority|department|handles|maintains|owns)", re.I), "road_authority"),
-    (re.compile(r"\b(report|file|submit|lodge|register)\b.*(complaint|issue|defect|problem|pothole)", re.I), "report_defect"),
-    (re.compile(r"\b(budget|spend|money|cost|fund|lakh|crore|expenditure|sanctioned|allocat)", re.I), "budget"),
-    (re.compile(r"\b(emergency|accident|ambulance|police|fire|helpline|urgent call)", re.I), "emergency"),
-    (re.compile(r"\b(rti|right to information|transparency act)", re.I), "rti"),
-    (re.compile(r"\b(contractor|builder|grade|blacklist|accountability)", re.I), "contractor"),
-    (re.compile(r"\b(pmgsy|pradhan mantri|gram sadak|5.year|five.year|maintenance warranty)", re.I), "pmgsy"),
-    (re.compile(r"\b(hello|hi|hey|namaste|good morning|good evening|help me|what can you)", re.I), "greeting"),
-    (re.compile(r"\b(severity|critical|urgent|sla|priority|how (long|soon))", re.I), "severity"),
-    (re.compile(r"\b(lifecycle|lifespan|durability|how long.*(last|survive)|when.*(break|fail))", re.I), "lifecycle"),
-    (re.compile(r"\b(how to use|guide|tutorial|step|instruction|navigate)", re.I), "guide"),
-    (re.compile(r"\b(about|roadwatch|what is this|project|hackathon|feature)", re.I), "about"),
-]
-
-def _detect_intent(msg):
-    for pattern, intent in INTENTS:
-        if pattern.search(msg):
-            return intent
-    return None
-
-def _find_by_topic(topic):
-    for entry in KNOWLEDGE:
-        if entry.get("topic") == topic:
-            return entry
-    return None
-
-# Conversational prefixes for natural feel
-_PREFIXES = {
-    "road_authority": ["Great question! ", "Let me help you with that. ", "Here's the information on road authorities. "],
-    "report_defect": ["I can definitely help you report that. ", "Let's get that issue logged. ", "Here's how to report the problem. "],
-    "budget": ["Good question about transparency. ", "Here's what I know about road budgets. ", "Let me break down the budget information. "],
-    "emergency": ["Here are the emergency numbers you need. ", "For immediate help, use these contacts. ", "Safety first! "],
-    "greeting": ["", "", ""],
-    "about": ["Thanks for your interest! ", "Let me tell you about RoadWatch. ", ""],
-    "pmgsy": ["Important topic! ", "Here's what you need to know about PMGSY. ", ""],
-    "contractor": ["Here's the contractor information. ", "Let me explain the grading system. ", ""],
-    "rti": ["Great initiative! ", "Here's how to get that information. ", ""],
-    "severity": ["Let me explain the severity system. ", "Good question! ", ""],
-    "lifecycle": ["Interesting question! ", "Here's how road lifespan works. ", ""],
-    "guide": ["Let me walk you through it. ", "Here's a quick overview. ", ""],
-}
-
-# Conversation memory
+_pipe = None
+_load_lock = threading.Lock()
 _conv_memory = defaultdict(list)
 
+def _get_pipeline():
+    global _pipe
+    if _pipe is None:
+        with _load_lock:
+            if _pipe is None:
+                print("Loading local LLM (HuggingFaceTB/SmolLM2-360M-Instruct)...")
+                try:
+                    from transformers import pipeline
+                    _pipe = pipeline("text-generation", model="HuggingFaceTB/SmolLM2-360M-Instruct", device="cpu")
+                    print("LLM loaded successfully!")
+                except Exception as e:
+                    print(f"Failed to load LLM: {e}")
+                    raise
+    return _pipe
+
 def smart_chat(msg, context=None, session_id="default", authority_map=None):
-    """Main chat entry point. Returns a natural, intelligent response."""
-    low = msg.lower().strip()
-    if not authority_map:
-        authority_map = {}
-
-    # Handle follow-ups
-    if any(x in low for x in ["tell me more", "more detail", "explain more", "elaborate", "go on", "continue", "expand"]):
-        if _conv_memory.get(session_id):
-            last_topic = _conv_memory[session_id][-1]
-            entry = _find_by_topic(last_topic)
-            if entry:
-                return f"Sure, let me expand on that:\n\n{entry['answer']}"
-
-    # Handle gratitude
-    if any(x in low for x in ["thank", "thanks", "thx", "appreciate", "helpful", "great answer"]):
-        return "You're welcome! Feel free to ask if you have any other questions about roads, authorities, or complaints. I'm here to help."
-
-    # Handle yes/no
-    if low in ["yes", "yeah", "yep", "sure", "ok", "okay"]:
-        return "Great! What would you like to know more about? You can ask about road authorities, budget transparency, filing complaints, contractor grades, or emergency contacts."
-    if low in ["no", "nope", "nah", "nothing", "no thanks"]:
-        return "Alright! Let me know if you need anything else. I'm always here to help with road-related queries."
-
-    # Location-aware responses
+    """Main chat entry point. Returns a natural response guided strictly by TF-IDF retrieval."""
+    try:
+        pipe = _get_pipeline()
+    except Exception as e:
+        return f"Error loading AI model: {str(e)}"
+    
+    # 1. Retrieve the most relevant information using TF-IDF
+    matched_entry = _semantic_search(msg)
+    
+    # 2. Extract Context Information
+    loc_info = ""
     if context and context.get("road"):
         road = context.get("road", "Unknown")
         rtype = context.get("road_type", "Unknown")
         district = context.get("district", "Unknown")
         state = context.get("state", "Unknown")
-        auth = authority_map.get(rtype, {})
-        loc_keywords = ["this road", "my road", "where am i", "current road", "here",
-                        "responsible", "authority", "who", "which road", "what road",
-                        "identify", "my location", "current location"]
-        if any(k in low for k in loc_keywords):
-            resp = f"Based on your GPS location, you are currently on:\n\n"
-            resp += f"**{road}**\n"
-            resp += f"Road Type: **{rtype}**\n"
-            resp += f"District: **{district}**, {state}\n\n"
+        
+        loc_info = f"The user is at: {road}, {district}, {state}. Road Type: {rtype}. "
+        if authority_map:
+            auth = authority_map.get(rtype, {})
             if auth:
-                resp += f"Responsible Authority: **{auth.get('authority', 'N/A')}**\n"
-                resp += f"Officer: {auth.get('officer', 'N/A')}\n"
-                resp += f"Helpline: **{auth.get('helpline', 'N/A')}**\n"
-                resp += f"Portal: {auth.get('portal', 'N/A')}\n\n"
-            if any(x in low for x in ["report", "complain", "defect", "pothole", "issue", "problem"]):
-                resp += f"To report an issue on this road:\n"
-                resp += f"1. Go to the **File Complaint** tab\n"
-                resp += f"2. Your road name and type will be auto-filled from GPS\n"
-                resp += f"3. Our AI classifies severity and routes to {auth.get('officer', 'the correct officer')}\n"
-                resp += f"4. Resolution timeline depends on severity (48 hours to 30 days)"
-            _conv_memory[session_id].append("road_authority")
-            return resp
+                loc_info += f"Authority: {auth.get('authority', 'N/A')}. Helpline: {auth.get('helpline', 'N/A')}."
 
-    # Step 1: Intent detection (handles natural phrasing like "who maintains highways?")
-    intent = _detect_intent(msg)
-    if intent:
-        entry = _find_by_topic(intent)
-        if entry:
-            _conv_memory[session_id].append(intent)
-            prefixes = _PREFIXES.get(intent, [""])
-            prefix = prefixes[hash(msg) % len(prefixes)]
-            answer = prefix + entry["answer"]
-            if context and context.get("road"):
-                answer += f"\n\n---\n*Your location: {context['road']} ({context.get('road_type','')}) | {context.get('district','')}*"
-            return answer
+    # 3. Create a STRICT prompt based on retrieval
+    if matched_entry:
+        system_msg = (
+            "You are the RoadWatch AI Assistant. "
+            "Your job is to answer the user's query using ONLY the provided FACTUAL DATA below. "
+            "Simplify the data and tailor it to their question. Be conversational but DO NOT make up new facts or go off-topic.\n\n"
+            f"FACTUAL DATA to base your answer on:\n{matched_entry['answer']}"
+        )
+    else:
+        system_msg = (
+            "You are the RoadWatch AI Assistant. The user asked a query that is not in your database. "
+            "Politely explain that you don't have data on that. "
+            "Briefly explain how they can use the webapp instead (e.g., they can check the Budget Anomaly Tab, Severity Tab, Lifecycle Tab, or File Complaint)."
+        )
 
-    # Step 2: TF-IDF semantic search (handles paraphrasing and partial matches)
-    corrected = low
-    words = re.split(r'\s+', low)
-    corrections = []
-    for w in words:
-        fix = _fuzzy_match_word(w)
-        if fix and fix != w:
-            corrected = corrected.replace(w, fix, 1)
-            corrections.append((w, fix))
+    if loc_info:
+        system_msg += f"\n\nContext about user's current location: {loc_info}"
 
-    entry_orig, score_orig = _semantic_search(low)
-    entry_corr, score_corr = _semantic_search(corrected) if corrected != low else (None, 0)
+    # Maintain a small conversation history
+    history = _conv_memory[session_id]
+    history.append({"role": "user", "content": msg})
+    
+    # Keep only last 2 turns to keep context very focused and prevent hallucination drift
+    if len(history) > 2:
+        history = history[-2:]
 
-    best_entry = None
-    typo_note = ""
-    if score_corr > score_orig and entry_corr:
-        best_entry = entry_corr
-        typo_note = "(I noticed some typos and auto-corrected: " + ", ".join(f'"{o}" to "{f}"' for o, f in corrections) + ")\n\n"
-    elif entry_orig:
-        best_entry = entry_orig
+    # Construct messages array
+    messages = [{"role": "system", "content": system_msg}] + history
 
-    if best_entry:
-        topic = best_entry.get("topic", "general")
-        _conv_memory[session_id].append(topic)
-        prefixes = _PREFIXES.get(topic, [""])
-        prefix = prefixes[hash(msg) % len(prefixes)]
-        answer = typo_note + prefix + best_entry["answer"]
-        if context and context.get("road"):
-            answer += f"\n\n---\n*Your location: {context['road']} ({context.get('road_type','')}) | {context.get('district','')}*"
-        return answer
+    try:
+        # Generate response using transformers
+        result = pipe(
+            messages, 
+            max_new_tokens=150, 
+            do_sample=True, 
+            temperature=0.3, # Low temp prevents hallucination
+            top_p=0.9,
+            repetition_penalty=1.1,
+            pad_token_id=pipe.tokenizer.eos_token_id
+        )
+        
+        # Extract the assistant's reply
+        generated = result[0]['generated_text']
+        reply = generated[-1]['content'] if isinstance(generated, list) else generated
+        
+        # Save assistant reply to history
+        history.append({"role": "assistant", "content": reply})
+        _conv_memory[session_id] = history
+        return reply
+    except Exception as e:
+        print(f"LLM Error: {e}")
+        # Remove the failed user message from history
+        if _conv_memory[session_id] and _conv_memory[session_id][-1]["role"] == "user":
+            _conv_memory[session_id].pop()
+        return "I'm sorry, my local language model encountered an error. Could you try asking again?"
 
-    # Step 3: Nothing matched
-    return ("I wasn't able to find specific information for that query, but I'd love to help!\n\n"
-            "Here are some things you can ask me about:\n"
-            "- **Road authorities** - \"Who is responsible for NH roads?\"\n"
-            "- **Filing complaints** - \"How do I report a pothole?\"\n"
-            "- **Budget transparency** - \"How is road money spent?\"\n"
-            "- **Contractor accountability** - \"What are contractor grades?\"\n"
-            "- **Emergency contacts** - \"What's the NHAI helpline?\"\n"
-            "- **PMGSY rules** - \"What is the 5-year maintenance rule?\"\n"
-            "- **RTI filing** - \"How to file RTI for road data?\"\n\n"
-            "You can also try rephrasing your question, or ask me something more specific!")
